@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>TD_GamePanels</title>
+<style>
+  :root{
+    --bg:#071217; --panel:#0f1f24; --accent:#f2c94c; --muted:#bcd6da;
+    --ui-bg: rgba(255,255,255,0.03);
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:linear-gradient(#061217,#071821);color:var(--muted);display:flex;align-items:center;justify-content:center;padding:14px;}
+  #wrap{ width:1200px; max-width:calc(100vw - 28px); display:grid; grid-template-columns: 760px 420px; gap:12px; }
+  canvas{ width:100%; height:700px; border-radius:10px; box-shadow:0 12px 40px rgba(0,0,0,.6); background: linear-gradient(#8ab6e0,#2a9d8f); display:block; }
+  .panel{ background:var(--panel); padding:12px; border-radius:10px; min-height:700px; box-shadow: inset 0 1px rgba(255,255,255,0.02); overflow:auto;}
+  .title{ color:var(--accent); font-weight:800; margin-bottom:8px; font-size:18px; }
+  .hud{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .hud .item{ background:var(--ui-bg); padding:8px 10px; border-radius:8px; font-weight:700; }
+  .muted{ color:#9fb0b8; font-size:13px; }
+  .towerBtn{ display:flex; gap:8px; align-items:center; padding:8px; border-radius:8px; cursor:pointer; background:var(--ui-bg); margin-bottom:8px; }
+  .towerBtn:hover{ background:rgba(255,255,255,0.04); }
+  .small{ font-size:13px; padding:6px 8px; border-radius:6px; background:var(--accent); color:#071014; cursor:pointer; border:none; }
+  .slot{ padding:10px; background:rgba(255,255,255,0.02); border-radius:8px; margin-bottom:8px; }
+  .smallRow{ display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:6px; }
+  input[type=range]{ width:100%; }
+  .mutedSmall{ font-size:12px; color:#9fb0b8; }
+  .footer{ font-size:12px; color:#8da9ad; margin-top:8px; }
+  @media (max-width:1220px){
+    #wrap{ grid-template-columns: 1fr; }
+    .panel{ min-height:360px; }
+    canvas{ height:420px; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="panel">
+    <canvas id="game" width="1480" height="1160"></canvas>
+  </div>
+
+  <div class="panel">
+    <div class="title">Bramblewick — Defend the Town</div>
+
+    <div class="hud">
+      <div class="item">Gold: <span id="gold">200</span></div>
+      <div class="item">Wave: <span id="wave">0</span></div>
+      <div class="item">Villagers: <span id="villagers">5</span></div>
+      <div class="item">Iron: <span id="iron">0</span></div>
+      <div class="item">Potions: <span id="potions">0</span></div>
+    </div>
+
+    <div class="muted">Build Towers</div>
+    <div id="buildList" class="slot"></div>
+
+    <div class="muted">Selected</div>
+    <div id="selectedPanel" class="slot">No tower selected</div>
+
+    <div class="muted">Jobs</div>
+    <div class="slot">
+      <div class="smallRow"><div>Miners</div><div><button class="small" id="assignMiner">+</button><button class="small" id="unassignMiner">−</button><span id="minersAssigned" style="margin-left:8px">0</span></div></div>
+      <div class="smallRow"><div>Repairers</div><div><button class="small" id="assignRepair">+</button><button class="small" id="unassignRepair">−</button><span id="repairAssigned" style="margin-left:8px">0</span></div></div>
+      <div class="smallRow"><div>Researchers</div><div><button class="small" id="assignResearch">+</button><button class="small" id="unassignResearch">−</button><span id="researchAssigned" style="margin-left:8px">0</span></div></div>
+      <div class="smallRow"><div>Crafters</div><div><button class="small" id="assignCraft">+</button><button class="small" id="unassignCraft">−</button><span id="craftAssigned" style="margin-left:8px">0</span></div></div>
+    </div>
+
+    <div class="muted">Crafting</div>
+    <div class="slot">
+      <div class="smallRow">
+        <div><strong>Damage Potion</strong><div class="mutedSmall">Cost: 5 Iron — Buff towers +25% for 20s</div></div>
+        <div><button class="small" id="craftPotion">Craft</button></div>
+      </div>
+      <div class="smallRow" style="margin-top:8px">
+        <div><strong>Ballista Bolt</strong><div class="mutedSmall">Cost: 8 Iron — One shot +20 siege damage</div></div>
+        <div><button class="small" id="craftBolt">Craft</button></div>
+      </div>
+    </div>
+
+    <div class="muted">Controls</div>
+    <div class="slot">
+      <div style="display:flex;gap:8px;"><button class="small" id="startWave">Start Next Wave</button><button class="small" id="pauseBtn">Pause</button><button class="small" id="speedBtn">x1</button></div>
+      <div style="display:flex;gap:8px;margin-top:8px;"><button class="small" id="saveBtn">Save</button><button class="small" id="loadBtn">Load</button><button class="small" id="resetBtn">Reset</button></div>
+    </div>
+
+    <div class="muted">Wave Preview</div>
+    <div id="wavePreview" class="slot mutedSmall">Ready</div>
+
+    <div class="footer">Tip: place support towers near clusters, use Siege on armored units, craft potions for tough waves. Save often!</div>
+  </div>
+</div>
+
+<script>
+/* Full single-file Tower Defense — Combined & playable
+   - Towers, enemies, jobs, crafting, day/night, waves, upgrades, save/load
+   - Canvas visuals (shapes & colors) — no external assets
+*/
+
+/* -------------------------
+   Config & grid
+   ------------------------- */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const GRID = { cols: 12, rows: 10, tile: 110 };
+const spawnPoint = { x: -80, y: GRID.tile*4 + 30 }, goalPoint = { x: GRID.tile*GRID.cols + 80, y: GRID.tile*5 + 20 };
+
+/* -------------------------
+   Game state
+   ------------------------- */
+let game = {
+  gold: 300, iron:0, potions:0, bolts:0,
+  villagers: 6,
+  assigned: { miners:0, repairers:0, researchers:0, crafters:0 },
+  waveIndex:0, inWave:false, timeScale:1, paused:false,
+  dayTime:0, dayLength:60, isNight:false,
+  towers:[], enemies:[], projectiles:[],
+  pools: { enemies:[], projs:[] },
+  selectedTower: null, runningSpawner: null,
+  analytics: { bestWave:0 }
+};
+
+/* -------------------------
+   Enemy & tower catalogs
+   ------------------------- */
+const ENEMIES = {
+  goblin: { id:'goblin', name:'Goblin', hp:40, speed:70, gold:6, iron:1, size:14, flags:{air:false, armored:false} },
+  orc:    { id:'orc', name:'Orc', hp:120, speed:38, gold:20, iron:3, size:20, flags:{air:false, armored:true} },
+  shield: { id:'shield', name:'Shield-Bearer', hp:160, speed:30, gold:25, iron:2, size:22, flags:{air:false, armored:true, shield:true} },
+  troll:  { id:'troll', name:'Troll', hp:500, speed:18, gold:120, iron:8, size:34, flags:{air:false, regen:true} },
+  wyvern: { id:'wyvern', name:'Wyvern', hp:90, speed:110, gold:30, iron:0, size:18, flags:{air:true} },
+  necro:  { id:'necro', name:'Necromancer', hp:150, speed:34, gold:40, iron:2, size:20, flags:{air:false, caster:true} }
+};
+
+const TOWER_CATALOG = {
+  archer: { id:'archer', name:'Archer', cost:80, range:180, damage:18, fireRate:1.6, color:'#e6c07b', canTargetAir:true, tags:['single'] },
+  mage:   { id:'mage', name:'Mage', cost:130, range:150, damage:12, fireRate:0.9, aoe:48, color:'#8f6ad1', canTargetAir:true, tags:['aoe','magic'] },
+  siege:  { id:'siege', name:'Siege', cost:160, range:200, damage:60, fireRate:0.6, color:'#9a6a4b', canTargetAir:false, tags:['armorpierce'] },
+  support:{ id:'support', name:'Support', cost:120, range:140, damage:0, fireRate:0.6, aura:{dmg:8, rate:1.05}, color:'#2a9d8f', canTargetAir:false, tags:['aura'] }
+};
+
+/* -------------------------
+   Waves (30 wave table)
+   ------------------------- */
+const WAVES = [
+  [{t:ENEMIES.goblin,c:8}],
+  [{t:ENEMIES.goblin,c:10}],
+  [{t:ENEMIES.goblin,c:12},{t:ENEMIES.orc,c:2}],
+  [{t:ENEMIES.goblin,c:10},{t:ENEMIES.orc,c:4}],
+  [{t:ENEMIES.shield,c:2},{t:ENEMIES.goblin,c:12}],
+  [{t:ENEMIES.goblin,c:12},{t:ENEMIES.orc,c:6}],
+  [{t:ENEMIES.wyvern,c:3},{t:ENEMIES.goblin,c:8}],
+  [{t:ENEMIES.orc,c:8},{t:ENEMIES.shield,c:3}],
+  [{t:ENEMIES.necro,c:1},{t:ENEMIES.goblin,c:12}],
+  [{t:ENEMIES.troll,c:1}],
+  [{t:ENEMIES.goblin,c:20},{t:ENEMIES.orc,c:8}],
+  [{t:ENEMIES.wyvern,c:5},{t:ENEMIES.goblin,c:12}],
+  [{t:ENEMIES.shield,c:6},{t:ENEMIES.orc,c:6}],
+  [{t:ENEMIES.necro,c:2},{t:ENEMIES.goblin,c:12}],
+  [{t:ENEMIES.troll,c:2}],
+  [{t:ENEMIES.goblin,c:24},{t:ENEMIES.orc,c:10}],
+  [{t:ENEMIES.wyvern,c:6},{t:ENEMIES.shield,c:4}],
+  [{t:ENEMIES.necro,c:3},{t:ENEMIES.orc,c:12}],
+  [{t:ENEMIES.troll,c:1},{t:ENEMIES.necro,c:1},{t:ENEMIES.wyvern,c:4}],
+  [{t:ENEMIES.troll,c:3}],
+  [{t:ENEMIES.goblin,c:30},{t:ENEMIES.orc,c:16}],
+  [{t:ENEMIES.wyvern,c:8},{t:ENEMIES.necro,c:4}],
+  [{t:ENEMIES.shield,c:8},{t:ENEMIES.orc,c:14}],
+  [{t:ENEMIES.troll,c:2},{t:ENEMIES.goblin,c:32}],
+  [{t:ENEMIES.necro,c:6},{t:ENEMIES.wyvern,c:10}],
+  [{t:ENEMIES.troll,c:4},{t:ENEMIES.shield,c:8}],
+  [{t:ENEMIES.orc,c:20},{t:ENEMIES.wyvern,c:10}],
+  [{t:ENEMIES.necro,c:8},{t:ENEMIES.troll,c:2}],
+  [{t:ENEMIES.troll,c:6},{t:ENEMIES.necro,c:4},{t:ENEMIES.wyvern,c:8}],
+  [{t:ENEMIES.troll,c:1},{t:ENEMIES.troll,c:1},{t:ENEMIES.troll,c:1},{t:ENEMIES.necro,c:4}]
+];
+
+/* -------------------------
+   Pools
+   ------------------------- */
+function initPools(){
+  for (let i=0;i<100;i++) game.pools.enemies.push({});
+  for (let i=0;i<150;i++) game.pools.projs.push({});
+}
+initPools();
+
+/* -------------------------
+   Utilities
+   ------------------------- */
+function rand(a,b){ return Math.random()*(b-a)+a; }
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+
+/* -------------------------
+   Spawn/Despawn enemies & projectiles
+   ------------------------- */
+function spawnEnemy(type, x, y){
+  let e = game.pools.enemies.pop() || {};
+  e.tpl = type; e.x = x; e.y = y; e.wayIndex = 0;
+  e.maxHP = Math.round(type.hp * (1 + game.waveIndex * 0.14));
+  e.hp = e.maxHP;
+  e.speed = type.speed * (game.isNight ? 1.12 : 1);
+  e.gold = Math.ceil(type.gold * (1 + game.waveIndex*0.04));
+  e.iron = type.iron;
+  e.flags = type.flags;
+  e.size = type.size;
+  e.alive = true;
+  game.enemies.push(e);
+  return e;
+}
+function despawnEnemy(e){
+  e.alive = false;
+  const i = game.enemies.indexOf(e); if (i!==-1) game.enemies.splice(i,1);
+  game.pools.enemies.push(e);
+}
+function spawnProj(x,y,target,damage,color,meta={}){
+  let p = game.pools.projs.pop() || {};
+  p.x=x; p.y=y; p.target=target; p.damage=damage; p.color=color; p.meta=meta;
+  p.speed = meta.speed || 420; p.alive=true;
+  game.projectiles.push(p); return p;
+}
+function despawnProj(p){ p.alive = false; const i = game.projectiles.indexOf(p); if (i!==-1) game.projectiles.splice(i,1); game.pools.projs.push(p); }
+
+/* -------------------------
+   Tower creation & upgrade
+   ------------------------- */
+function createTower(kind, gx, gy){
+  const def = TOWER_CATALOG[kind];
+  if (!def) return null;
+  if (game.gold < def.cost){ alert('Not enough gold'); return null; }
+  if (gy===4 || gy===5){ alert('Cannot build on the road'); return null; }
+  for (let t of game.towers) if (t.gx===gx && t.gy===gy) { alert('Tile occupied'); return null; }
+  game.gold -= def.cost;
+  const t = {
+    id: 't' + Math.random().toString(36).slice(2,8),
+    kind: def.id, gx, gy, px: gx*GRID.tile + GRID.tile/2, py: gy*GRID.tile + GRID.tile/2,
+    level:1, damage:def.damage, range:def.range, fireRate:def.fireRate, cooldown:0, color:def.color,
+    canTargetAir:def.canTargetAir, tags:def.tags.slice(), aura: def.aura ? {...def.aura} : null,
+    upgrades: generateUpgradesFor(def.id), _auraActive:null, _repairBuff:0, _repairExpire:0
+  };
+  game.towers.push(t); updateUI(); refreshSelected(); return t;
+}
+function generateUpgradesFor(id){
+  const base = TOWER_CATALOG[id];
+  return [
+    { name:'Brutal Bolts', cost: Math.floor(base.cost*0.6), apply: (t)=>{ t.damage *= 1.5; } },
+    { name:'Swift Shot', cost: Math.floor(base.cost*0.7), apply: (t)=>{ t.fireRate *= 1.3; } },
+    { name:'Extended Reach', cost: Math.floor(base.cost*0.8), apply: (t)=>{ t.range += 28; } }
+  ];
+}
+function upgradeTower(t, idx){
+  if (!t || !t.upgrades || !t.upgrades[idx]) return;
+  const up = t.upgrades[idx];
+  if (game.gold < up.cost){ alert('Not enough gold'); return; }
+  game.gold -= up.cost; up.apply(t); t.level++; t.upgrades.splice(idx,1); updateUI(); refreshSelected();
+}
+function sellTower(t){
+  const refund = Math.floor((TOWER_CATALOG[t.kind].cost*0.6) * (1 + (t.level-1)*0.12));
+  game.gold += refund; game.towers = game.towers.filter(x=>x.id!==t.id); if (game.selectedTower===t) game.selectedTower=null; updateUI(); refreshSelected();
+}
+
+/* -------------------------
+   Tower firing logic
+   ------------------------- */
+function towerShoot(t, target){
+  const potionBonus = (game.potions > 0) ? 1.25 : 1;
+  let dmg = t.damage * potionBonus;
+  if (t.tags.includes('armorpierce') && target.flags && target.flags.armored) dmg *= 1.6;
+  if (t.tags.includes('aura')) return;
+  if (t.kind === 'mage'){
+    spawnProj(t.px, t.py, target, dmg, '#d198ff', { aoe:true, radius:48, speed:420 });
+  } else {
+    spawnProj(t.px, t.py, target, dmg, '#fff', { aoe:false, speed:520 });
+  }
+}
+
+/* -------------------------
+   Wave spawner
+   ------------------------- */
+function spawnWave(){
+  if (game.inWave) return;
+  if (game.waveIndex >= WAVES.length){ alert('All waves cleared — you win!'); return; }
+  game.waveIndex++; document.getElementById('wave').textContent = game.waveIndex;
+  game.inWave = true;
+  const pattern = WAVES[game.waveIndex - 1];
+  let groupIndex = 0, countIndex = 0;
+  const intervalMs = 700;
+  game.runningSpawner = setInterval(()=>{
+    if (game.paused) return;
+    if (groupIndex >= pattern.length){
+      if (game.enemies.length === 0){
+        clearInterval(game.runningSpawner); game.runningSpawner = null; game.inWave=false;
+        game.analytics.bestWave = Math.max(game.analytics.bestWave, game.waveIndex);
+        document.getElementById('wavePreview').textContent = 'Wave ' + game.waveIndex + ' cleared!';
+        updateUI();
+      }
+      return;
+    }
+    const grp = pattern[groupIndex];
+    if (countIndex < grp.c){
+      spawnEnemy(grp.t, spawnPoint.x, spawnPoint.y + rand(-12,12));
+      countIndex++;
+    } else { groupIndex++; countIndex=0; }
+    updateWavePreview();
+  }, intervalMs / game.timeScale);
+}
+
+/* -------------------------
+   Kill & drops
+   ------------------------- */
+function killEnemy(e){
+  game.gold += e.gold;
+  if (Math.random() < 0.45) game.iron += e.iron;
+  if (Math.random() < 0.035) game.potions++;
+  despawnEnemy(e);
+  updateUI();
+}
+
+/* -------------------------
+   Projectiles processing
+   ------------------------- */
+function processProjectiles(dt){
+  for (let p of game.projectiles.slice()){
+    const tgt = p.target;
+    if (!tgt || !tgt.alive){ despawnProj(p); continue; }
+    const dx = tgt.x - p.x, dy = tgt.y - p.y; const d = Math.hypot(dx,dy);
+    const step = p.speed * dt;
+    if (d <= step + 2){
+      if (p.meta.aoe){
+        for (let e of game.enemies.slice()){
+          if (Math.hypot(e.x - p.x, e.y - p.y) <= (p.meta.radius || 48)){
+            e.hp -= p.damage; if (e.hp <= 0) killEnemy(e);
+          }
+        }
+      } else {
+        tgt.hp -= p.damage; if (tgt.hp <= 0) killEnemy(tgt);
+      }
+      despawnProj(p);
+    } else { p.x += dx/d * step; p.y += dy/d * step; }
+  }
+}
+
+/* -------------------------
+   Waypoints (simple linear path)
+   ------------------------- */
+function getWaypoint(index){
+  const path = [];
+  for (let i=0;i<8;i++) path.push({ x: (i*(GRID.tile*1.6)) + 20, y: GRID.tile*4 + 40 });
+  path.push({ x: goalPoint.x - 40, y: goalPoint.y });
+  return path[index] || null;
+}
+
+/* -------------------------
+   Main loop
+   ------------------------- */
+let last = performance.now();
+function loop(now){
+  const dt = (now - last)/1000 * game.timeScale; last = now;
+  if (!game.paused){
+    game.dayTime += dt / game.dayLength;
+    if (game.dayTime >= 1) game.dayTime -= 1;
+    game.isNight = (game.dayTime > 0.7 || game.dayTime < 0.18);
+
+    for (let e of game.enemies.slice()){
+      const wp = getWaypoint(e.wayIndex);
+      if (!wp){ game.gold = Math.max(0, game.gold - Math.floor(e.maxHP/30)); despawnEnemy(e); updateUI(); continue; }
+      const dx = wp.x - e.x, dy = wp.y - e.y; const distTo = Math.hypot(dx,dy);
+      if (distTo < 6) e.wayIndex++; else { const sp = e.speed * dt; e.x += dx/distTo * sp; e.y += dy/distTo * sp; }
+      if (e.flags && e.flags.regen) e.hp = Math.min(e.maxHP, e.hp + 4*dt);
+    }
+
+    for (let t of game.towers){
+      if (t.cooldown > 0) t.cooldown -= dt;
+      if (t.aura){ for (let ot of game.towers){ const d = Math.hypot(ot.px - t.px, ot.py - t.py); if (ot !== t && d <= t.range){ ot._auraActive = t.aura; ot._auraExpiry = Date.now() + 500; } } }
+      if (t.cooldown <= 0 && (!t.aura)){
+        let candidates = game.enemies.filter(e => { const d = Math.hypot(e.x - t.px, e.y - t.py); if (d > t.range) return false; if (!t.canTargetAir && e.flags && e.flags.air) return false; return true; });
+        if (candidates.length > 0){
+          candidates.sort((a,b)=>{
+            const score = (x)=> ((x.flags && x.flags.air)?3:0) + ((x.flags && x.flags.caster)?2:0) + ((x.flags && x.flags.armored)?1:0);
+            const sa = score(a), sb = score(b); if (sa!==sb) return sb - sa;
+            const da = Math.hypot(a.x - t.px, a.y - t.py), db = Math.hypot(b.x - t.px, b.y - t.py); return da - db;
+          });
+          const target = candidates[0]; towerShoot(t, target); t.cooldown = 1 / t.fireRate;
+        }
+      }
+      if (t._auraExpiry && Date.now() > t._auraExpiry){ t._auraActive = null; t._auraExpiry = 0; }
+      if (t._repairExpire && Date.now() > t._repairExpire){ t._repairBuff = 0; t._repairExpire = 0; }
+    }
+
+    processProjectiles(dt);
+  }
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* -------------------------
+   Rendering (canvas)
+   ------------------------- */
+function render(){
+  ctx.clearRect(0,0,W,H);
+  // ground tiles
+  for (let r=0;r<GRID.rows;r++){
+    for (let c=0;c<GRID.cols;c++){
+      const x=c*GRID.tile,y=r*GRID.tile;
+      ctx.fillStyle = (r%2 ^ c%2) ? '#3f6a5b' : '#486d5e';
+      ctx.fillRect(x,y,GRID.tile-2,GRID.tile-2);
+    }
+  }
+  // road
+  ctx.fillStyle = 'rgba(60,40,20,0.6)'; const py = GRID.tile*4 + 6; ctx.fillRect(0,py,W,GRID.tile*2 - 12);
+  // path guide
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(spawnPoint.x+60, spawnPoint.y);
+  for (let i=0;i<9;i++){ const wp = getWaypoint(i); if (wp) ctx.lineTo(wp.x, wp.y); } ctx.stroke();
+
+  // towers
+  for (let t of game.towers){
+    ctx.fillStyle='rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(t.px+6,t.py+12,28,12,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = t.color; ctx.fillRect(t.px-28,t.py-36,56,46);
+    ctx.fillStyle = '#fff'; ctx.font='12px sans-serif'; ctx.fillText(t.kind.toUpperCase(), t.px-20, t.py-12);
+    if (game.selectedTower === t){ ctx.strokeStyle='rgba(255,255,255,0.16)'; ctx.beginPath(); ctx.arc(t.px,t.py,t.range,0,Math.PI*2); ctx.stroke(); }
+    if (t.aura){ ctx.strokeStyle='rgba(42,157,143,0.08)'; ctx.beginPath(); ctx.arc(t.px,t.py,t.range,0,Math.PI*2); ctx.stroke(); }
+    if (t._auraActive || t._repairBuff){ ctx.fillStyle='rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.arc(t.px,t.py,18,0,Math.PI*2); ctx.fill(); }
+  }
+
+  // enemies
+  for (let e of game.enemies){
+    ctx.fillStyle='rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(e.x+6,e.y+10,e.size+10,e.size/2+6,0,0,Math.PI*2); ctx.fill();
+    const g = ctx.createLinearGradient(e.x - e.size, e.y - e.size, e.x + e.size, e.y + e.size);
+    g.addColorStop(0, '#f5b27a'); g.addColorStop(1, '#d16a3a');
+    ctx.fillStyle = e.flags && e.flags.air ? '#bfe8ff' : g;
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.size, 0, Math.PI*2); ctx.fill();
+    const hpw = 34, hpx = e.x - hpw/2, hpy = e.y - e.size - 12;
+    ctx.fillStyle = '#333'; ctx.fillRect(hpx, hpy, hpw, 6);
+    ctx.fillStyle = '#e2564b'; ctx.fillRect(hpx, hpy, hpw * (e.hp / e.maxHP), 6);
+  }
+
+  // projectiles
+  for (let p of game.projectiles){
+    ctx.fillStyle = p.color || '#fff'; ctx.beginPath(); ctx.arc(p.x,p.y,6,0,Math.PI*2); ctx.fill();
+    if (p.meta.aoe){ ctx.strokeStyle='rgba(200,140,255,0.12)'; ctx.beginPath(); ctx.arc(p.x,p.y,p.meta.radius||48,0,Math.PI*2); ctx.stroke(); }
+  }
+
+  // day/night overlay
+  const nightAlpha = clamp((game.dayTime > 0.7 ? (game.dayTime - 0.7)/0.3 : (game.dayTime < 0.18 ? (0.18 - game.dayTime)/0.18 : 0)), 0, 0.6);
+  ctx.fillStyle = `rgba(5,10,25,${0.22 * nightAlpha})`; ctx.fillRect(0,0,W,H);
+  // sun/moon
+  const cx=70, cy=40;
+  ctx.fillStyle = game.isNight ? '#e8f0ff' : '#fff2c4';
+  ctx.beginPath(); ctx.arc(cx + Math.cos(game.dayTime*Math.PI*2)*28, cy + Math.sin(game.dayTime*Math.PI*2)*8, 12,0,Math.PI*2); ctx.fill();
+}
+
+/* -------------------------
+   Input: build & select
+   ------------------------- */
+let placing = null;
+const buildList = document.getElementById('buildList');
+for (const k in TOWER_CATALOG){
+  const def = TOWER_CATALOG[k];
+  const div = document.createElement('div'); div.className='towerBtn';
+  div.innerHTML = `<div style="width:46px;height:46px;border-radius:8px;background:${def.color};display:flex;align-items:center;justify-content:center;font-weight:800">${def.name[0]}</div>
+    <div><div style="font-weight:800">${def.name}</div><div class="mutedSmall">${def.cost} gold • ${def.canTargetAir? 'Anti-air':'Ground only'}</div></div>
+    <div style="margin-left:auto" class="mutedSmall">Cost: ${def.cost}</div>`;
+  div.onclick = ()=>{ placing = def.id; document.body.style.cursor='crosshair'; };
+  buildList.appendChild(div);
+}
+
+canvas.addEventListener('click', (ev)=>{
+  const rect = canvas.getBoundingClientRect();
+  const cx = (ev.clientX - rect.left) * (canvas.width / rect.width);
+  const cy = (ev.clientY - rect.top) * (canvas.height / rect.height);
+  if (placing){
+    const gx = Math.floor(cx / GRID.tile), gy = Math.floor(cy / GRID.tile);
+    if (createTower(placing, gx, gy)) updateUI();
+    placing = null; document.body.style.cursor='default'; return;
+  }
+  let found = null;
+  for (let t of game.towers){ if (Math.hypot(cx - t.px, cy - t.py) < 36){ found = t; break; } }
+  game.selectedTower = found; refreshSelected();
+});
+
+/* -------------------------
+   Selected panel
+   ------------------------- */
+function refreshSelected(){
+  const p = document.getElementById('selectedPanel');
+  if (!game.selectedTower){ p.innerHTML = 'No tower selected'; return; }
+  const t = game.selectedTower;
+  let html = `<div style="font-weight:800">${t.kind.toUpperCase()} (Lv ${t.level})</div>`;
+  html += `<div class="mutedSmall">Dmg: ${Math.round(t.damage)} • Rate: ${t.fireRate.toFixed(2)} • Range: ${Math.round(t.range)}</div>`;
+  html += `<div style="margin-top:8px">Upgrades:</div><div style="display:flex;gap:8px;margin-top:6px">`;
+  for (let i=0;i<t.upgrades.length;i++){ const u = t.upgrades[i]; html += `<button class="small" onclick="uiUpgrade('${t.id}',${i})">${u.name} (${u.cost})</button>`; }
+  html += `</div><div style="margin-top:8px" class="smallRow"><div>Sell</div><div><button class="small" onclick="uiSell('${t.id}')">Sell</button></div></div>`;
+  p.innerHTML = html;
+}
+window.uiUpgrade = (tid, idx)=>{ const t = game.towers.find(x=>x.id===tid); if (!t) return; upgradeTower(t, idx); updateUI(); refreshSelected(); };
+window.uiSell = (tid)=>{ const t = game.towers.find(x=>x.id===tid); if (!t) return; sellTower(t); };
+
+/* -------------------------
+   Jobs & crafting
+   ------------------------- */
+function assign(job){ const assignedSum = Object.values(game.assigned).reduce((a,b)=>a+b,0); if (assignedSum >= game.villagers) return; game.assigned[job]++; updateUI(); }
+function unassign(job){ if (game.assigned[job]>0) game.assigned[job]--; updateUI(); }
+document.getElementById('assignMiner').onclick = ()=>assign('miners'); document.getElementById('unassignMiner').onclick = ()=>unassign('miners');
+document.getElementById('assignRepair').onclick = ()=>assign('repairers'); document.getElementById('unassignRepair').onclick = ()=>unassign('repairers');
+document.getElementById('assignResearch').onclick = ()=>assign('researchers'); document.getElementById('unassignResearch').onclick = ()=>unassign('researchers');
+document.getElementById('assignCraft').onclick = ()=>assign('crafters'); document.getElementById('unassignCraft').onclick = ()=>unassign('crafters');
+
+setInterval(()=>{
+  const miners = game.assigned.miners; if (miners>0) game.gold += miners * (4 + Math.floor(game.waveIndex*0.2));
+  const crafters = game.assigned.crafters; if (crafters>0 && game.iron >= 4){ const m = Math.min(crafters, Math.floor(game.iron/4)); game.iron -= m*4; game.bolts += m; }
+  const repairers = game.assigned.repairers; if (repairers>0 && game.towers.length>0){ for (let i=0;i<repairers;i++){ const t = game.towers[Math.floor(Math.random()*game.towers.length)]; t._repairBuff = (t._repairBuff || 0) + 6; t._repairExpire = Date.now() + 9000; } }
+  const researchers = game.assigned.researchers; if (researchers>0) game.gold += researchers * 1;
+  updateUI();
+}, 5000);
+
+document.getElementById('craftPotion').onclick = ()=>{ if (game.iron >=5){ game.iron -=5; game.potions++; updateUI(); alert('Crafted a damage potion'); } else alert('Need 5 iron'); };
+document.getElementById('craftBolt').onclick = ()=>{ if (game.iron >=8){ game.iron -=8; game.bolts++; updateUI(); alert('Crafted a ballista bolt'); } else alert('Need 8 iron'); };
+
+/* -------------------------
+   Controls: wave/pause/speed/save/load/reset
+   ------------------------- */
+document.getElementById('startWave').onclick = ()=>{ spawnWave(); };
+document.getElementById('pauseBtn').onclick = (e)=>{ game.paused = !game.paused; e.target.textContent = game.paused ? 'Resume' : 'Pause'; };
+document.getElementById('speedBtn').onclick = (e)=>{ game.timeScale = game.timeScale === 1 ? 1.8 : 1; e.target.textContent = game.timeScale === 1 ? 'x1' : 'x2'; };
+document.getElementById('saveBtn').onclick = ()=>{ localStorage.setItem('td_save', JSON.stringify(gameSave())); alert('Saved'); };
+document.getElementById('loadBtn').onclick = ()=>{ const s = localStorage.getItem('td_save'); if (!s) return alert('No save found'); loadSave(JSON.parse(s)); alert('Loaded'); };
+document.getElementById('resetBtn').onclick = ()=>{ if (confirm('Reset progress?')) location.reload(); };
+
+/* -------------------------
+   Save/Load
+   ------------------------- */
+function gameSave(){
+  return {
+    gold:game.gold, iron:game.iron, potions:game.potions, bolts:game.bolts,
+    villagers:game.villagers, assigned:game.assigned,
+    waveIndex:game.waveIndex, towers: game.towers.map(t=>({kind:t.kind,gx:t.gx,gy:t.gy,level:t.level,damage:t.damage,range:t.range,fireRate:t.fireRate,upgrades:t.upgrades.map(u=>u.name)})),
+    analytics: game.analytics
+  };
+}
+function loadSave(obj){
+  game.gold = obj.gold; game.iron = obj.iron; game.potions = obj.potions; game.bolts = obj.bolts;
+  game.villagers = obj.villagers; game.assigned = obj.assigned || game.assigned;
+  game.waveIndex = obj.waveIndex || 0; document.getElementById('wave').textContent = game.waveIndex;
+  // rebuild towers
+  game.towers = [];
+  if (obj.towers) for (let td of obj.towers){
+    const t = createTower(td.kind, td.gx, td.gy);
+    if (t){ t.level = td.level || t.level; t.damage = td.damage || t.damage; t.range = td.range || t.range; t.fireRate = td.fireRate || t.fireRate; if (td.upgrades && td.upgrades.length>0) t.upgrades = t.upgrades.filter(u => !td.upgrades.includes(u.name)); }
+  }
+  game.analytics = obj.analytics || game.analytics;
+  updateUI(); refreshSelected();
+}
+
+/* -------------------------
+   Helpers: wave preview & UI update
+   ------------------------- */
+function updateWavePreview(){
+  if (!game.inWave){
+    const next = WAVES[game.waveIndex] || null;
+    if (!next){ document.getElementById('wavePreview').textContent = 'No more waves'; return; }
+    let s = `Next wave (${game.waveIndex+1}): `;
+    for (let g of next) s += `${g.c}x ${g.t.name}, `;
+    document.getElementById('wavePreview').textContent = s.slice(0,-2);
+  } else { document.getElementById('wavePreview').textContent = `Wave ${game.waveIndex} in progress`; }
+}
+function updateUI(){
+  document.getElementById('gold').textContent = Math.floor(game.gold);
+  document.getElementById('iron').textContent = game.iron;
+  document.getElementById('potions').textContent = game.potions;
+  document.getElementById('villagers').textContent = game.villagers;
+  document.getElementById('minersAssigned').textContent = game.assigned.miners;
+  document.getElementById('repairAssigned').textContent = game.assigned.repairers;
+  document.getElementById('researchAssigned').textContent = game.assigned.researchers;
+  document.getElementById('craftAssigned').textContent = game.assigned.crafters;
+  document.getElementById('wave').textContent = game.waveIndex;
+  updateWavePreview();
+}
+
+/* -------------------------
+   Init & sample towers
+   ------------------------- */
+updateUI(); refreshSelected(); updateWavePreview();
+
+/* -------------------------
+   Utility small functions
+   ------------------------- */
+function getTowerAt(gx,gy){ return game.towers.find(t=>t.gx===gx && t.gy===gy); }
+
+/* -------------------------
+   Wave & enemy helpers used earlier
+   ------------------------- */
+// spawnWave defined earlier
+
+/* -------------------------
+   Expose some functions to console for debug
+   ------------------------- */
+window._game = game;
+window.spawnWave = spawnWave;
+window.createTower = createTower;
+
+/* -------------------------
+   Start background loops are above (requestAnimationFrame). Script ends here.
+   ------------------------- */
+</script>
+</body>
+</html>
